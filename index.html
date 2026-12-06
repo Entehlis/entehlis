@@ -220,7 +220,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -427,6 +427,17 @@
       p.appendChild(document.createTextNode(value));
       box.appendChild(p);
     };
+    // Is he quiet when he should be awake? (his day runs 7 AM to midnight Pacific)
+    const pacificHour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" }));
+    const quietMinutes = (Date.now() - new Date(state.updated_at).getTime()) / 60000;
+    const shouldBeAwake = pacificHour >= 8 && pacificHour < 24;   // an hour's grace after waking
+    if ((shouldBeAwake && state.is_asleep) || (!state.is_asleep && quietMinutes > 30)) {
+      const quiet = quietMinutes < 90 ? `${Math.round(quietMinutes)} minutes`
+                  : quietMinutes < 2880 ? `${Math.round(quietMinutes / 60)} hours`
+                  : `${Math.round(quietMinutes / 1440)} days`;
+      box.appendChild(html("p", "thought", `Entehlis seems lost in thought… no word from him for ${quiet}.`));
+    }
+
     line("State", state.is_asleep ? "Asleep (he wakes at 7 AM Pacific)" : "Awake");
     line("Where", place ? place.name : state.location);
     line("Doing", state.activity);
