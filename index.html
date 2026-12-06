@@ -82,6 +82,14 @@
   .reply { margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--violet); font-family: Georgia, serif; }
   .waiting { color: var(--muted); font-style: italic; margin-top: 6px; }
 
+  .drives { margin: 16px 0 4px; display: grid; gap: 8px; }
+  .drive { display: grid; grid-template-columns: 92px 1fr 34px; align-items: center; gap: 10px; font-size: .85rem; }
+  .drive-name { color: var(--muted); text-transform: uppercase; letter-spacing: .06em; font-size: .75rem; }
+  .drive-track { height: 10px; background: var(--panel-2); border-radius: 999px; overflow: hidden; border: 1px solid var(--line); }
+  .drive-fill { height: 100%; border-radius: 999px; transition: width 1.5s ease; }
+  .drive-value { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pursuit { margin-top: 12px; padding: 10px 12px; background: var(--panel-2); border-radius: 8px; }
+
   form { display: grid; gap: 10px; margin-bottom: 18px; }
   input, textarea, select, button {
     font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line);
@@ -212,7 +220,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -425,6 +433,39 @@
     line("Mood", state.mood);
     line("Power", String(state.power));
     if (state.thought && !state.is_asleep) box.appendChild(html("p", "thought", `“${state.thought}”`));
+
+    if (typeof state.energy === "number") {
+      const DRIVES = [
+        ["energy", "Energy", "#7ee0a1", "Restored by sleep and rest, spent by doing"],
+        ["curiosity", "Curiosity", "#7fb3ff", "His hunger for answers and the new"],
+        ["inspiration", "Inspiration", "#f2c86b", "Builds from exploring and visitors, spent by creating"],
+        ["loneliness", "Loneliness", "#ff9fb4", "Grows when alone, eased by visitors and his creator"],
+        ["ambition", "Ambition", "#b79cff", "His drive for fame and power, eased by scheming"]
+      ];
+      const meters = html("div", "drives");
+      DRIVES.forEach(([key, label, color, hint]) => {
+        const value = Math.max(0, Math.min(100, state[key]));
+        const row = html("div", "drive");
+        row.title = hint;
+        row.appendChild(html("span", "drive-name", label));
+        const track = html("div", "drive-track");
+        const fill = html("div", "drive-fill");
+        fill.style.width = `${value}%`;
+        fill.style.background = color;
+        track.appendChild(fill);
+        row.appendChild(track);
+        row.appendChild(html("span", "drive-value", String(value)));
+        meters.appendChild(row);
+      });
+      box.appendChild(meters);
+      if (state.pursuit) {
+        const p = html("div", "pursuit");
+        p.appendChild(html("span", "label", "Pursuing"));
+        p.appendChild(document.createTextNode(state.pursuit));
+        if (state.pursuit_progress) p.appendChild(html("div", "small", `Latest: ${state.pursuit_progress}`));
+        box.appendChild(p);
+      }
+    }
     box.appendChild(html("p", "small", `Updated ${timeAgo(state.updated_at)}`));
   }
 
