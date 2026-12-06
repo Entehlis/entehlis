@@ -103,6 +103,29 @@
   }
   button:disabled { opacity: .5; cursor: default; }
   .notice { padding: 14px 16px; border-radius: 10px; background: #3d1d28; color: var(--rose); margin: 16px 0; display: none; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 14px; }
+  .chip {
+    background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); border-radius: 999px;
+    padding: 4px 12px; font-size: .85rem; font-weight: normal;
+  }
+  .chip.active { background: #3a2f12; color: var(--gold); border-color: var(--gold); }
+  .art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+  .art-card { background: var(--panel-2); border-radius: 10px; padding: 10px; }
+  .art-card img {
+    display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #07060f;
+    border: 6px solid #3a2f12; outline: 1px solid var(--gold); border-radius: 4px; cursor: zoom-in;
+  }
+  .art-card h3 { margin: 10px 0 2px; font-family: Georgia, serif; font-weight: normal; font-size: 1.05rem; }
+  .art-card p { margin: 6px 0 0; font-size: .9rem; }
+  .preview-box { border: 1px dashed var(--gold); border-radius: 10px; padding: 12px; margin-bottom: 16px; }
+  .art-mark { cursor: pointer; }
+  #places > g { cursor: pointer; }
+  dialog#artViewer {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 14px;
+    max-width: min(900px, 94vw); padding: 16px;
+  }
+  dialog#artViewer::backdrop { background: rgba(4, 3, 12, .8); }
+  dialog#artViewer img { display: block; width: 100%; height: auto; background: #07060f; border-radius: 6px; }
   footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 0 20px 30px; }
 </style>
 </head>
@@ -148,6 +171,7 @@
       <path d="M900,372 L912,560" stroke="#0c1712" stroke-width="6"/>
 
       <g id="places"></g>
+      <g id="artMarkers"></g>
 
       <!-- the fog over unexplored lands -->
       <g filter="url(#blur)" opacity=".75">
@@ -192,6 +216,21 @@
     </section>
   </div>
 
+  <section class="card" style="margin-top:20px" id="artSection">
+    <h2>Art around town</h2>
+    <div id="artPreview"></div>
+    <div class="chips" id="artFilters"></div>
+    <div class="art-grid" id="art"><p class="small">Entehlis hasn't hung any art yet.</p></div>
+  </section>
+
+  <dialog id="artViewer">
+    <img id="artViewerImg" alt="">
+    <h3 id="artViewerTitle" style="font-family: Georgia, serif; font-weight: normal; margin: 12px 0 4px"></h3>
+    <p class="small" id="artViewerWhere" style="margin: 0"></p>
+    <p id="artViewerText"></p>
+    <form method="dialog" style="margin: 0"><button>Close</button></form>
+  </dialog>
+
   <section class="card" style="margin-top:20px">
     <h2>Diary &amp; dreams</h2>
     <div class="entries" id="diary"><p class="small">No entries yet.</p></div>
@@ -220,7 +259,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -236,6 +275,11 @@
   const svgNS = "http://www.w3.org/2000/svg";
   let places = [];
   let lastLocation = null;
+  let artworks = [];
+  let artFilter = null;
+  let artLoadedAt = 0;
+  const ART_REFRESH_MS = 5 * 60 * 1000;          // art changes rarely: check every 5 minutes
+  const previewToken = new URLSearchParams(location.hash.slice(1)).get("preview");
 
   function el(tag, attrs, parent) {
     const node = document.createElementNS(svgNS, tag);
@@ -389,6 +433,7 @@
       const title = el("title", {}, group);
       title.textContent = `${p.name}: ${p.description}`;
       drawPlace(group, p.id, x, y);
+      group.addEventListener("click", () => showArtIn(p.id));
       const labelY = p.id === "spire" ? y + 56 : p.id === "fog" ? y + 10 : p.id === "lake" ? y + 34 : y + 22;
       const label = el("text", { x, y: labelY, class: "place-label", "data-id": p.id }, group);
       label.textContent = p.name.replace(/^The /, "");
@@ -514,6 +559,114 @@
     });
   }
 
+  // ---------- art ----------
+  // Drawings are shown as images, so nothing inside them can ever run.
+  function svgSrc(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
+  function placeName(id) { const p = places.find((x) => x.id === id); return p ? p.name : id; }
+
+  function artCard(piece, extra) {
+    const card = html("article", "art-card");
+    const img = html("img");
+    img.src = svgSrc(piece.svg);
+    img.alt = piece.title;
+    img.loading = "lazy";
+    img.addEventListener("click", () => openArt(piece));
+    card.appendChild(img);
+    card.appendChild(html("h3", null, piece.title));
+    card.appendChild(html("span", "small", `${extra ? "To hang in" : "Hanging in"} ${placeName(piece.place)}  ·  ${timeAgo(piece.created_at)}`));
+    if (piece.description) card.appendChild(html("p", null, piece.description));
+    if (extra) card.appendChild(html("p", "small", extra));
+    return card;
+  }
+
+  function openArt(piece) {
+    $("artViewerImg").src = svgSrc(piece.svg);
+    $("artViewerImg").alt = piece.title;
+    $("artViewerTitle").textContent = piece.title;
+    $("artViewerWhere").textContent = `Hanging in ${placeName(piece.place)}  ·  ${new Date(piece.created_at).toLocaleString()}`;
+    $("artViewerText").textContent = piece.description || "";
+    $("artViewer").showModal();
+  }
+  $("artViewer").addEventListener("click", (e) => { if (e.target === $("artViewer")) $("artViewer").close(); });
+
+  function showArtIn(placeId) {
+    artFilter = artworks.some((a) => a.place === placeId) ? placeId : null;
+    renderArt();
+    $("artSection").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function renderArt() {
+    const chips = $("artFilters");
+    const box = $("art");
+    chips.innerHTML = "";
+    box.innerHTML = "";
+    if (!artworks.length) { box.appendChild(html("p", "small", "Entehlis hasn't hung any art yet.")); return; }
+    const where = [...new Set(artworks.map((a) => a.place))];
+    [[null, "Everywhere"], ...where.map((id) => [id, placeName(id)])].forEach(([id, name]) => {
+      const chip = html("button", "chip" + (artFilter === id ? " active" : ""), name);
+      chip.type = "button";
+      chip.addEventListener("click", () => { artFilter = id; renderArt(); });
+      chips.appendChild(chip);
+    });
+    artworks.filter((a) => !artFilter || a.place === artFilter).forEach((piece) => box.appendChild(artCard(piece)));
+  }
+
+  function drawArtMarkers() {
+    const g = $("artMarkers");
+    g.innerHTML = "";
+    const counts = {};
+    artworks.forEach((a) => { counts[a.place] = (counts[a.place] || 0) + 1; });
+    Object.entries(counts).forEach(([id, count]) => {
+      const index = places.findIndex((p) => p.id === id);
+      if (index < 0) return;
+      const [x, y] = positionFor(id, index);
+      const mark = el("g", { class: "art-mark" }, g);
+      el("rect", { x: x + 16, y: y - 50, width: 14, height: 11, fill: "#1a1405", stroke: "#f2c86b", "stroke-width": 2, rx: 1 }, mark);
+      el("path", { d: `M${x + 18},${y - 41} L${x + 22},${y - 46} L${x + 25},${y - 43} L${x + 28},${y - 47}`,
+                   stroke: "#f2c86b", "stroke-width": 1.2, fill: "none" }, mark);
+      el("title", {}, mark).textContent = `${count} ${count === 1 ? "piece" : "pieces"} of art hanging in ${placeName(id)}`;
+      mark.addEventListener("click", () => showArtIn(id));
+    });
+  }
+
+  async function loadArt() {
+    artLoadedAt = Date.now();
+    try {
+      artworks = await api("artworks?select=id,title,description,place,svg,created_at&order=created_at.desc&limit=30");
+      renderArt();
+      drawArtMarkers();
+    } catch (error) {
+      console.error(error);   // the gallery stays quiet if art isn't set up yet
+    }
+    if (previewToken) loadPreview();
+  }
+
+  // Only for his creator: a private link (…/#preview=TOKEN) shows pieces waiting for review.
+  async function loadPreview() {
+    const box = $("artPreview");
+    box.innerHTML = "";
+    const wrap = html("div", "preview-box");
+    wrap.appendChild(html("h3", null, "Waiting for your review (only visible with your private link)"));
+    try {
+      const waiting = await api("rpc/preview_artworks", {
+        method: "POST", body: JSON.stringify({ preview_token: previewToken })
+      });
+      if (!waiting.length) {
+        wrap.appendChild(html("p", "small", "Nothing is waiting for review."));
+      } else {
+        wrap.appendChild(html("p", "small", "To show one: Supabase → Table Editor → artworks → set its status to shown " +
+                                            "(or hidden). Add a creator_note if you'd like him to hear what you think."));
+        const grid = html("div", "art-grid");
+        waiting.forEach((piece) => grid.appendChild(artCard(piece, "Waiting for your approval")));
+        wrap.appendChild(grid);
+      }
+    } catch (error) {
+      console.error(error);
+      wrap.appendChild(html("p", "small", "Couldn't load the preview. Check the link's token."));
+    }
+    box.appendChild(wrap);
+  }
+
   // ---------- loading ----------
   async function refresh() {
     if (SUPABASE_PUBLISHABLE_KEY.startsWith("PASTE_")) {
@@ -534,6 +687,7 @@
       renderDiary(diary);
       renderVisits(actions);
       showNotice("");
+      if (Date.now() - artLoadedAt > ART_REFRESH_MS) loadArt();
     } catch (error) {
       console.error(error);
       showNotice("Can't reach Entehlis's world right now. Trying again soon.");
