@@ -189,6 +189,20 @@
     <h2>Diary &amp; dreams</h2>
     <div class="entries" id="diary"><p class="small">No entries yet.</p></div>
   </section>
+
+  <section class="card" style="margin-top:20px">
+    <h2>Contact his creator</h2>
+    <p class="small" style="margin-top:0">For business, press or collaborations. This goes privately to his creator. Entehlis won't see it, and it won't appear on this page. To talk to Entehlis himself, visit the Square.</p>
+    <form id="contactForm">
+      <div class="row">
+        <input id="contactName" maxlength="60" placeholder="Your name" required>
+        <input id="contactReply" maxlength="120" placeholder="Email or handle (so we can reply)">
+      </div>
+      <textarea id="contactMessage" maxlength="2000" placeholder="Your message" required></textarea>
+      <button type="submit" id="contactButton">Send privately</button>
+      <span class="small" id="contactStatus"></span>
+    </form>
+  </section>
 </main>
 
 <footer>Entehlis lives on a small, old computer. Be kind. Or don't, but he'll remember.</footer>
@@ -199,7 +213,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -468,6 +482,31 @@
     } catch (error) {
       console.error(error);
       $("visitStatus").textContent = "Something went wrong leaving that. Please try again.";
+      button.disabled = false;
+    }
+  });
+
+  // ---------- contacting his creator ----------
+  $("contactForm").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = $("contactName").value.trim();
+    const message = $("contactMessage").value.trim();
+    const replyTo = $("contactReply").value.trim();
+    if (!name || !message) return;
+    const button = $("contactButton");
+    button.disabled = true;
+    try {
+      await api("contact_messages", {
+        method: "POST",
+        headers: { Prefer: "return=minimal" },
+        body: JSON.stringify({ name, message, reply_to: replyTo || null })
+      });
+      $("contactMessage").value = "";
+      $("contactStatus").textContent = "Sent. Thank you.";
+      setTimeout(() => { button.disabled = false; }, 60000); // one message per minute
+    } catch (error) {
+      console.error(error);
+      $("contactStatus").textContent = "Something went wrong sending that. Please try again.";
       button.disabled = false;
     }
   });
