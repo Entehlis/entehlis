@@ -132,9 +132,8 @@
       </defs>
 
       <g id="stars"></g>
-      <!-- a distant moon -->
-      <circle cx="840" cy="90" r="34" fill="#d9d2ff" opacity=".85"/>
-      <circle cx="852" cy="82" r="34" fill="#1a1540" opacity=".9"/>
+      <!-- his moon: mirrors tonight's phase of Earth's moon -->
+      <g id="moon"></g>
 
       <!-- the planet's surface, ending at The Edge -->
       <path d="M0,410 Q450,300 900,372 L912,560 L0,560 Z" fill="url(#ground)"/>
@@ -213,7 +212,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -286,6 +285,37 @@
     for (let i = 0; i < 25; i++) {
       el("circle", { cx: 915 + Math.random() * 85, cy: 380 + Math.random() * 180, r: Math.random() * 1.2 + 0.3, fill: "#cfc6ff" }, g);
     }
+  }
+
+  // His moon mirrors Earth's moon (accurate to within about a day).
+  const SYNODIC_MONTH = 29.530588853;
+  const KNOWN_NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
+  const MOON_PHASES = ["New moon", "Waxing crescent", "First quarter", "Waxing gibbous",
+                       "Full moon", "Waning gibbous", "Last quarter", "Waning crescent"];
+
+  function drawMoon() {
+    const g = $("moon");
+    g.innerHTML = "";
+    const cx = 840, cy = 90, r = 34;
+    const age = (((Date.now() - KNOWN_NEW_MOON) / 86400000) % SYNODIC_MONTH + SYNODIC_MONTH) % SYNODIC_MONTH;
+    const f = age / SYNODIC_MONTH;
+    const k = Math.cos(2 * Math.PI * f);              // 1 = new, -1 = full
+    const lit = Math.round((1 - k) / 2 * 100);
+    const name = MOON_PHASES[Math.floor(f * 8 + 0.5) % 8];
+
+    el("circle", { cx, cy, r, fill: "#1a1540", stroke: "#3a3270", "stroke-width": 1 }, g);
+    if (lit > 0) {
+      const waxing = f < 0.5;
+      const rx = Math.abs(k) * r;
+      const outerSweep = waxing ? 1 : 0;                         // lit edge: right when waxing, left when waning
+      const innerSweep = (k > 0) === waxing ? 0 : 1;             // terminator bulge
+      el("path", {
+        d: `M${cx},${cy - r} A${r},${r} 0 0 ${outerSweep} ${cx},${cy + r} A${rx},${r} 0 0 ${innerSweep} ${cx},${cy - r} Z`,
+        fill: "#e6e0ff", opacity: .9
+      }, g);
+    }
+    const title = el("title", {}, g);
+    title.textContent = `${name}, ${lit}% lit. His moon mirrors the moon in our sky.`;
   }
 
   function positionFor(id, index) {
@@ -512,6 +542,8 @@
   });
 
   drawStars();
+  drawMoon();
+  setInterval(drawMoon, 60 * 60 * 1000);   // update the moon every hour
   refresh();
   setInterval(refresh, REFRESH_SECONDS * 1000);
 </script>
