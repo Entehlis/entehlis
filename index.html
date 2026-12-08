@@ -111,6 +111,12 @@
   .chip.active { background: #3a2f12; color: var(--gold); border-color: var(--gold); }
   .art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
   .art-card { background: var(--panel-2); border-radius: 10px; padding: 10px; }
+  .sheet {
+    background: #f6f1e4; border: 6px solid #3a2f12; outline: 1px solid var(--gold); border-radius: 4px;
+    padding: 4px; min-height: 120px; cursor: zoom-in; overflow: hidden;
+  }
+  .sheet svg { display: block; width: 100%; height: auto; }
+  .play-btn { margin-top: 8px; }
   .art-card img {
     display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #07060f;
     border: 6px solid #3a2f12; outline: 1px solid var(--gold); border-radius: 4px; cursor: zoom-in;
@@ -128,6 +134,7 @@
   dialog#artViewer img { display: block; width: 100%; height: auto; background: #07060f; border-radius: 6px; }
   footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 0 20px 30px; }
 </style>
+<script src="https://cdn.jsdelivr.net/npm/abcjs@6.7.3/dist/abcjs-basic-min.js"></script>
 </head>
 <body>
 
@@ -225,6 +232,7 @@
 
   <dialog id="artViewer">
     <img id="artViewerImg" alt="">
+    <div id="artViewerMusic"></div>
     <h3 id="artViewerTitle" style="font-family: Georgia, serif; font-weight: normal; margin: 12px 0 4px"></h3>
     <p class="small" id="artViewerWhere" style="margin: 0"></p>
     <p id="artViewerText"></p>
@@ -259,7 +267,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -564,14 +572,74 @@
   function svgSrc(svg) { return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg); }
   function placeName(id) { const p = places.find((x) => x.id === id); return p ? p.name : id; }
 
+  // Music is written in ABC notation; abcjs draws it as sheet music and plays it.
+  let audioContext = null, playing = null;   // playing = { synth, button }
+
+  function musicBlock(piece, big) {
+    const wrap = html("div");
+    const sheet = html("div", "sheet");
+    wrap.appendChild(sheet);
+    let tune = null;
+    try {
+      tune = ABCJS.renderAbc(sheet, piece.abc, { responsive: "resize", paddingtop: 4, paddingbottom: 4,
+                                                 paddingleft: 4, paddingright: 4, scale: big ? 1.2 : 0.8 })[0];
+    } catch (error) {
+      console.error(error);
+      sheet.appendChild(html("p", "small", "The sheet music couldn't load right now."));
+    }
+    if (!big) sheet.addEventListener("click", () => openArt(piece));
+    if (tune && window.ABCJS && ABCJS.synth && ABCJS.synth.supportsAudio()) {
+      const button = html("button", "play-btn", "▶ Play");
+      button.type = "button";
+      button.addEventListener("click", () => playMusic(tune, button));
+      wrap.appendChild(button);
+    }
+    return wrap;
+  }
+
+  function stopMusic() {
+    if (!playing) return;
+    try { playing.synth.stop(); } catch (error) { /* already stopped */ }
+    playing.button.textContent = "▶ Play";
+    playing = null;
+  }
+
+  async function playMusic(tune, button) {
+    const wasThis = playing && playing.button === button;
+    stopMusic();
+    if (wasThis) return;                                  // the same button stops it
+    try {
+      button.textContent = "… tuning up";
+      audioContext = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+      await audioContext.resume();
+      const synth = new ABCJS.synth.CreateSynth();
+      const params = { visualObj: tune, audioContext };
+      if (typeof tune.millisecondsPerMeasure === "function") params.millisecondsPerMeasure = tune.millisecondsPerMeasure();
+      await synth.init(params);
+      const primed = await synth.prime();
+      synth.start();
+      playing = { synth, button };
+      button.textContent = "■ Stop";
+      const seconds = primed && primed.duration;
+      if (seconds) setTimeout(() => { if (playing && playing.synth === synth) stopMusic(); }, seconds * 1000 + 500);
+    } catch (error) {
+      console.error(error);
+      button.textContent = "▶ Play";
+    }
+  }
+
   function artCard(piece, extra) {
     const card = html("article", "art-card");
-    const img = html("img");
-    img.src = svgSrc(piece.svg);
-    img.alt = piece.title;
-    img.loading = "lazy";
-    img.addEventListener("click", () => openArt(piece));
-    card.appendChild(img);
+    if (piece.kind === "music") {
+      card.appendChild(musicBlock(piece, false));
+    } else {
+      const img = html("img");
+      img.src = svgSrc(piece.svg);
+      img.alt = piece.title;
+      img.loading = "lazy";
+      img.addEventListener("click", () => openArt(piece));
+      card.appendChild(img);
+    }
     card.appendChild(html("h3", null, piece.title));
     card.appendChild(html("span", "small", `${extra ? "To hang in" : "Hanging in"} ${placeName(piece.place)}  ·  ${timeAgo(piece.created_at)}`));
     if (piece.description) card.appendChild(html("p", null, piece.description));
@@ -580,14 +648,22 @@
   }
 
   function openArt(piece) {
-    $("artViewerImg").src = svgSrc(piece.svg);
-    $("artViewerImg").alt = piece.title;
+    const music = piece.kind === "music";
+    $("artViewerImg").style.display = music ? "none" : "block";
+    $("artViewerMusic").innerHTML = "";
+    if (music) {
+      $("artViewerMusic").appendChild(musicBlock(piece, true));
+    } else {
+      $("artViewerImg").src = svgSrc(piece.svg);
+      $("artViewerImg").alt = piece.title;
+    }
     $("artViewerTitle").textContent = piece.title;
     $("artViewerWhere").textContent = `Hanging in ${placeName(piece.place)}  ·  ${new Date(piece.created_at).toLocaleString()}`;
     $("artViewerText").textContent = piece.description || "";
     $("artViewer").showModal();
   }
   $("artViewer").addEventListener("click", (e) => { if (e.target === $("artViewer")) $("artViewer").close(); });
+  $("artViewer").addEventListener("close", stopMusic);
 
   function showArtIn(placeId) {
     artFilter = artworks.some((a) => a.place === placeId) ? placeId : null;
@@ -632,7 +708,7 @@
   async function loadArt() {
     artLoadedAt = Date.now();
     try {
-      artworks = await api("artworks?select=id,title,description,place,svg,created_at&order=created_at.desc&limit=30");
+      artworks = await api("artworks?select=id,kind,title,description,place,svg,abc,created_at&order=created_at.desc&limit=30");
       renderArt();
       drawArtMarkers();
     } catch (error) {
