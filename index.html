@@ -42,6 +42,8 @@
   .world svg { display: block; width: 100%; height: auto; }
   .place-label { fill: var(--muted); font-size: 13px; text-anchor: middle; font-family: Georgia, serif; }
   .place-label.here { fill: var(--gold); }
+  #fogPlaces .place-label { fill: #2b2350; font-weight: bold; }
+  #fogPlaces .place-label.here { fill: #8a5a00; }
   #spirit { transition: transform 3s ease-in-out; }
   .glow { animation: pulse 3.2s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
   @keyframes pulse { 0%,100% { opacity: .45; transform: scale(1); } 50% { opacity: .85; transform: scale(1.18); } }
@@ -187,6 +189,9 @@
         <ellipse cx="150" cy="250" rx="110" ry="50" fill="#e2def7"/>
       </g>
 
+      <!-- places Entehlis has discovered inside the Fog (drawn on top of the mist) -->
+      <g id="fogPlaces"></g>
+
       <rect id="night" x="0" y="0" width="1000" height="560" fill="#04030c" opacity="0"/>
 
       <g id="spirit" style="transform: translate(500px, 210px)">
@@ -275,7 +280,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -386,7 +391,17 @@
     title.textContent = `${name}, ${lit}% lit. His moon mirrors the moon in our sky.`;
   }
 
+  // Places discovered in the Fog (fog_1, fog_2, …): each one a little deeper into the mist.
+  const FOG_SPOTS = [[165, 298], [58, 282], [132, 394], [52, 362], [150, 232],
+                     [70, 452], [218, 262], [56, 214], [118, 500], [192, 350]];
+
   function positionFor(id, index) {
+    const fogNumber = /^fog_(\d+)$/.exec(id);
+    if (fogNumber) {
+      const n = Number(fogNumber[1]);
+      if (n <= FOG_SPOTS.length) return FOG_SPOTS[n - 1];
+      return [55 + (n * 53) % 150, 210 + (n * 89) % 290];     // beyond ten: scattered through the mist
+    }
     return POSITIONS[id] || [140 + (index % 4) * 40, 470 + Math.floor(index / 4) * 25];
   }
 
@@ -431,6 +446,13 @@
         break;
       case "fog":
         break;
+      case (id.startsWith("fog_") ? id : null): {   // a place found in the Fog: a strange, glowing shard
+        el("circle", { cx: x, cy: y - 8, r: 15, fill: "#b79cff", opacity: .18, class: "twinkle" }, g);
+        el("path", { d: `M${x},${y - 24} L${x + 8},${y - 8} L${x},${y + 4} L${x - 8},${y - 8} Z`, fill: "#6b55c9",
+                     stroke: "#e6e0ff", "stroke-width": 1.2 }, g);
+        el("path", { d: `M${x},${y - 24} L${x + 3},${y - 8} L${x},${y + 4}`, fill: "#b79cff", opacity: .7 }, g);
+        break;
+      }
       case "atelier": house("#5b3f6e", "#9a5bb5"); break;
       case "library": house("#4a3b2a", "#8a6a3a"); break;
       case "gallery": house("#3f4a6e", "#6c7fc4"); break;
@@ -443,9 +465,10 @@
   function drawPlaces() {
     const g = $("places");
     g.innerHTML = "";
+    $("fogPlaces").innerHTML = "";
     places.forEach((p, i) => {
       const [x, y] = positionFor(p.id, i);
-      const group = el("g", {}, g);
+      const group = el("g", {}, p.area === "fog" ? $("fogPlaces") : g);
       const title = el("title", {}, group);
       title.textContent = `${p.name}: ${p.description}`;
       drawPlace(group, p.id, x, y);
