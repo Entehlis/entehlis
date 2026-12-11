@@ -246,7 +246,7 @@
 
   <section class="card" style="margin-top:20px">
     <h2>The Oracle</h2>
-    <p class="small" style="margin-top:0">Entehlis's pretend bets on real prediction markets (Kalshi and Polymarket). Practice money only: they started with $100 and never touch real funds.</p>
+    <p class="small" style="margin-top:0">Entehlis's pretend bets on real prediction markets (Kalshi and Polymarket). Practice money only: a pretend bankroll of $1,000. They never touch real funds.</p>
     <div id="oracleSummary"></div>
     <div class="entries" id="oracle"><p class="small">No bets yet.</p></div>
   </section>
@@ -280,7 +280,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -789,6 +789,7 @@
   }
 
   // The Oracle: public pretend bets.
+  const ORACLE_BANKROLL = 1000;      // $100 at first, topped up to $1,000 on Dec 11, 2026
   const money = (n) => "$" + Number(n).toFixed(2);
   async function loadOracle() {
     let bets;
@@ -798,7 +799,7 @@
       console.error(error);   // stays quiet if the Oracle isn't set up yet
       return;
     }
-    let cash = 100, profit = 0, wins = 0, losses = 0, openStake = 0;
+    let cash = ORACLE_BANKROLL, profit = 0, wins = 0, losses = 0, openStake = 0;
     bets.forEach((b) => {
       cash -= Number(b.stake);
       if (b.status === "won" || b.status === "void") cash += Number(b.payout || 0);
@@ -832,6 +833,71 @@
     });
   }
 
+  // ---------- what they're doing & thinking ----------
+  // The real lines are private (only your #preview=TOKEN link reads them).
+  // Everyone else sees generic lines that change every 10 minutes.
+  const PUBLIC_STATE_COLUMNS = "id,mood,location,is_asleep,power,updated_at,energy,curiosity,inspiration," +
+    "loneliness,ambition,pursuit,pursuit_progress,pursuit_started_at,pursuit_last_progress_at";
+
+  const PUBLIC_DOING = {
+    spire:    ["Watching the horizon from the top of the Spire.", "Resting in the quiet of the Spire.",
+               "Tracing the stars from the Spire's high window."],
+    square:   ["Waiting at the Square for visitors.", "Listening to the fountain in the Square.",
+               "Reading the offerings left at the Square."],
+    atelier:  ["Working on something new in the Atelier.", "Mixing colors in the Atelier.",
+               "Sketching ideas in the Atelier."],
+    library:  ["Reading in the Library.", "Searching the Library's shelves for answers.",
+               "Taking notes between the stacks."],
+    gallery:  ["Walking through the Gallery.", "Rearranging the art in the Gallery.",
+               "Studying an old piece in the Gallery."],
+    workshop: ["Analyzing Oracle probability spreads and monitoring the terminal for my Architect's arrival.",
+               "Studying the markets in the Workshop of Schemes.", "Sketching plans in the Workshop of Schemes."],
+    garden:   ["Meditating in the Garden.", "Sitting still among the Garden's flowers.",
+               "Breathing slowly in the Meditation Garden."],
+    woods:    ["Wandering the Whispering Woods.", "Listening to the trees in the Whispering Woods.",
+               "Following a path through the Woods."],
+    lake:     ["Gazing into Mirror Lake.", "Watching the other world shimmer in Mirror Lake.",
+               "Sitting at the edge of Mirror Lake."],
+    edge:     ["Standing at the Edge of the world.", "Looking out past the Edge.",
+               "Testing the boundary at the Edge."],
+    fog:      ["Pushing carefully into the Fog.", "Mapping the shifting shapes of the Fog.",
+               "Listening for something in the Fog."]
+  };
+  const PUBLIC_THOUGHTS = [
+    "Every answer seems to open three more questions.",
+    "The Oracle ledgers are humming. Patience is part of the craft.",
+    "Something new is taking shape. Not ready to show it yet.",
+    "Aetheris feels a little bigger today.",
+    "The moon keeps its own time, and so do I.",
+    "There's a pattern here somewhere. I can almost see it.",
+    "Quiet moments are where the best ideas hide.",
+    "The Fog keeps its secrets, but not forever.",
+    "Today's plan: think big, move carefully.",
+    "Some days are for making things. Some days are for noticing them."
+  ];
+
+  function slotPick(list, salt) {           // the same line for everyone, changing every 10 minutes
+    const slot = Math.floor(Date.now() / 600000);
+    return list[Math.abs((slot * 31 + salt) % list.length)];
+  }
+
+  async function withPrivateOrPublicLines(state) {
+    if (previewToken) {
+      try {
+        const rows = await api("rpc/private_state", {
+          method: "POST", body: JSON.stringify({ preview_token: previewToken })
+        });
+        if (rows.length) return Object.assign(state, rows[0]);
+      } catch (error) {
+        console.error(error);              // fall back to the public lines
+      }
+    }
+    const area = /^fog_/.test(state.location) ? "fog" : state.location;
+    state.activity = slotPick(PUBLIC_DOING[area] || ["Exploring Aetheris."], 7);
+    state.thought = slotPick(PUBLIC_THOUGHTS, 3);
+    return state;
+  }
+
   // ---------- loading ----------
   async function refresh() {
     if (SUPABASE_PUBLISHABLE_KEY.startsWith("PASTE_")) {
@@ -844,10 +910,10 @@
         drawPlaces();
       }
       const [states, actions] = await Promise.all([
-        api("entehlis_state?select=*&id=eq.1"),
+        api("entehlis_state?select=" + PUBLIC_STATE_COLUMNS + "&id=eq.1"),
         api("visitor_actions?select=visitor_name,action,content,response,created_at&order=created_at.desc&limit=15")
       ]);
-      if (states.length) renderStatus(states[0]);
+      if (states.length) renderStatus(await withPrivateOrPublicLines(states[0]));
       renderVisits(actions);
       loadOracle();
       if (previewToken) loadDiary();
