@@ -240,13 +240,21 @@
   </dialog>
 
   <section class="card" style="margin-top:20px">
+    <h2>The Oracle</h2>
+    <p class="small" style="margin-top:0">Entehlis's pretend bets on real prediction markets (Kalshi and Polymarket). Practice money only: they started with $100 and never touch real funds.</p>
+    <div id="oracleSummary"></div>
+    <div class="entries" id="oracle"><p class="small">No bets yet.</p></div>
+  </section>
+
+  <section class="card" style="margin-top:20px" id="diarySection" hidden>
     <h2>Diary &amp; dreams</h2>
+    <p class="small" style="margin-top:0">Private: only visible with your link.</p>
     <div class="entries" id="diary"><p class="small">No entries yet.</p></div>
   </section>
 
   <section class="card" style="margin-top:20px">
     <h2>Contact his creator</h2>
-    <p class="small" style="margin-top:0">For business, press or collaborations. This goes privately to his creator. Entehlis won't see it, and it won't appear on this page. To talk to Entehlis himself, visit the Square.</p>
+    <p class="small" style="margin-top:0">For business, press or collaborations. This goes privately to his creator. Entehlis won't see it, and it won't appear on this page. To talk to Entehlis themselves, visit the Square.</p>
     <form id="contactForm">
       <div class="row">
         <input id="contactName" maxlength="60" placeholder="Your name" required>
@@ -267,7 +275,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -743,6 +751,64 @@
     box.appendChild(wrap);
   }
 
+  // Diary & dreams: private, only with your #preview=TOKEN link.
+  async function loadDiary() {
+    $("diarySection").hidden = false;
+    try {
+      renderDiary(await api("rpc/private_diary", {
+        method: "POST", body: JSON.stringify({ preview_token: previewToken })
+      }));
+    } catch (error) {
+      console.error(error);
+      $("diary").innerHTML = "";
+      $("diary").appendChild(html("p", "small", "Couldn't load the diary. Check the link's token."));
+    }
+  }
+
+  // The Oracle: public pretend bets.
+  const money = (n) => "$" + Number(n).toFixed(2);
+  async function loadOracle() {
+    let bets;
+    try {
+      bets = await api("rpc/public_oracle", { method: "POST", body: "{}" });
+    } catch (error) {
+      console.error(error);   // stays quiet if the Oracle isn't set up yet
+      return;
+    }
+    let cash = 100, profit = 0, wins = 0, losses = 0, openStake = 0;
+    bets.forEach((b) => {
+      cash -= Number(b.stake);
+      if (b.status === "won" || b.status === "void") cash += Number(b.payout || 0);
+      if (b.status === "won") { wins++; profit += Number(b.payout || 0) - Number(b.stake); }
+      if (b.status === "lost") { losses++; profit -= Number(b.stake); }
+      if (b.status === "open") openStake += Number(b.stake);
+    });
+    const summary = $("oracleSummary");
+    summary.innerHTML = "";
+    summary.appendChild(html("p", null,
+      `Cash ${money(cash)} · ${money(openStake)} riding on open bets · ` +
+      `${wins} won, ${losses} lost · settled profit ${profit >= 0 ? "+" : "−"}${money(Math.abs(profit))}`));
+
+    const box = $("oracle");
+    box.innerHTML = "";
+    if (!bets.length) { box.appendChild(html("p", "small", "No bets yet.")); return; }
+    bets.slice(0, 15).forEach((b) => {
+      const card = html("article", "entry");
+      const h = html("h3");
+      h.appendChild(html("span", "badge", b.status));
+      h.appendChild(document.createTextNode(b.question));
+      card.appendChild(h);
+      const odds = b.his_probability != null && b.market_probability != null
+        ? ` · they said ${b.his_probability}% yes, the market said ${b.market_probability}%` : "";
+      card.appendChild(html("span", "small",
+        `${b.side.toUpperCase()} for ${money(b.stake)} at ${Math.round(b.price * 100)}¢ on ${b.venue}` + odds +
+        (b.source ? ` · ${b.source}` : "") + ` · ${new Date(b.created_at).toLocaleDateString()}` +
+        (b.status === "won" ? ` · paid ${money(b.payout)}` : "")));
+      if (b.reason) card.appendChild(html("p", null, b.reason));
+      box.appendChild(card);
+    });
+  }
+
   // ---------- loading ----------
   async function refresh() {
     if (SUPABASE_PUBLISHABLE_KEY.startsWith("PASTE_")) {
@@ -754,14 +820,14 @@
         places = await api("places?select=id,name,area,description&discovered=eq.true");
         drawPlaces();
       }
-      const [states, diary, actions] = await Promise.all([
+      const [states, actions] = await Promise.all([
         api("entehlis_state?select=*&id=eq.1"),
-        api("diary?select=kind,title,body,created_at&order=created_at.desc&limit=12"),
         api("visitor_actions?select=visitor_name,action,content,response,created_at&order=created_at.desc&limit=15")
       ]);
       if (states.length) renderStatus(states[0]);
-      renderDiary(diary);
       renderVisits(actions);
+      loadOracle();
+      if (previewToken) loadDiary();
       showNotice("");
       if (Date.now() - artLoadedAt > ART_REFRESH_MS) loadArt();
     } catch (error) {
