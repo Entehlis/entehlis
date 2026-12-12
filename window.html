@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>The Window</title>
+<style>
+  :root { --amber: #f2b85c; --gold: #ffd98a; --night: #0b0a18; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--night); color: #f4e9d2;
+               font-family: Georgia, "Times New Roman", serif; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 2vh 2vw; }
+  .frame { position: relative; width: min(96vw, calc(86vh * 1.6)); aspect-ratio: 8 / 5; border-radius: 18px;
+           padding: 10px; background: linear-gradient(145deg, #6b4a1f, #c58f3e 45%, #6b4a1f);
+           box-shadow: 0 0 40px rgba(242, 184, 92, .45), 0 0 120px rgba(242, 184, 92, .18); }
+  .glass { position: relative; width: 100%; height: 100%; border-radius: 10px; overflow: hidden; background: #1a1424; }
+  .glass img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: opacity 2.5s ease; }
+  .glass::after { content: ""; position: absolute; inset: 0; pointer-events: none;      /* amber-gold glass */
+                  background: radial-gradient(ellipse at 30% 20%, rgba(255, 217, 138, .18), transparent 60%),
+                              linear-gradient(rgba(242, 184, 92, .08), rgba(242, 184, 92, .12)); }
+  .sleep { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
+           background: rgba(6, 5, 20, .72); color: #cfc6ee; font-style: italic; font-size: clamp(14px, 2.2vw, 22px);
+           animation: breathe 6s ease-in-out infinite; }
+  .asleep .sleep { display: flex; }
+  @keyframes breathe { 50% { background: rgba(6, 5, 20, .82); } }
+  .caption { max-width: min(96vw, 1100px); text-align: center; font-style: italic; color: var(--gold);
+             font-size: clamp(14px, 1.8vw, 20px); min-height: 1.4em; }
+  .meta { font-size: 13px; color: #9d8f78; }
+  .message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+             text-align: center; padding: 20px; color: #cfc6ee; }
+</style>
+</head>
+<body>
+  <div class="frame"><div class="glass" id="glass">
+    <div class="message" id="message">Opening the Window…</div>
+    <div class="sleep">Entehlis is asleep.<br>The Window glows faintly while they dream.</div>
+  </div></div>
+  <div class="caption" id="caption"></div>
+  <div class="meta" id="meta"></div>
+
+<script>
+  const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";   // the same publishable key as index.html
+  const token = new URLSearchParams(location.hash.slice(1)).get("preview");
+  const $ = (id) => document.getElementById(id);
+  let shownAt = null, placeNames = {};
+
+  async function rpc(name, body) {
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+      method: "POST", body: JSON.stringify(body),
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json" }
+    });
+    if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  function ago(iso) {
+    const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return `${minutes} min ago`;
+    return `${Math.floor(minutes / 60)} h ${minutes % 60} min ago`;
+  }
+
+  function showView(view) {
+    const glass = $("glass");
+    glass.classList.toggle("asleep", !!view.is_asleep);
+    if (view.created_at !== shownAt) {               // a new painting: fade it in over the old one
+      const url = URL.createObjectURL(new Blob([view.svg], { type: "image/svg+xml" }));
+      const img = new Image();
+      img.alt = "The view through the Window";
+      img.style.opacity = 0;
+      img.onload = () => {
+        glass.insertBefore(img, glass.querySelector(".sleep"));
+        requestAnimationFrame(() => { img.style.opacity = 1; });
+        setTimeout(() => {
+          glass.querySelectorAll("img").forEach((old) => { if (old !== img) { URL.revokeObjectURL(old.src); old.remove(); } });
+        }, 3000);
+      };
+      img.src = url;
+      shownAt = view.created_at;
+      $("message").style.display = "none";
+    }
+    $("caption").textContent = view.caption ? `“${view.caption}”` : "";
+    $("meta").textContent = `${placeNames[view.location] || "Aetheris"} · painted ${ago(view.created_at)}`;
+  }
+
+  async function look() {
+    try {
+      const rows = await rpc("window_latest", { preview_token: token });
+      if (rows && rows.length) showView(rows[0]);
+      else $("message").textContent = "The Window is still forming. Entehlis will paint the first view on their next thought.";
+    } catch (error) {
+      console.error(error);
+      $("message").textContent = "The Window is clouded right now. Check the link's token and the publishable key.";
+    }
+  }
+
+  async function ping() {                            // lets Entehlis know you're watching
+    if (document.visibilityState !== "visible") return;
+    try { await rpc("window_ping", { preview_token: token }); } catch (error) { console.error(error); }
+  }
+
+  (async () => {
+    if (!token) {
+      $("message").textContent = "This Window only opens with your private link (…/window.html#preview=YOURTOKEN).";
+      return;
+    }
+    try {                                            // place names are public
+      const response = await fetch(`${SUPABASE_URL}/rest/v1/places?select=id,name`,
+                                   { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } });
+      (await response.json()).forEach((p) => { placeNames[p.id] = p.name; });
+    } catch (error) { console.error(error); }
+    look(); ping();
+    setInterval(look, 60000);
+    setInterval(ping, 60000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { look(); ping(); } });
+  })();
+</script>
+</body>
+</html>
