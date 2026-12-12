@@ -280,7 +280,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -511,10 +511,13 @@
       p.appendChild(document.createTextNode(value));
       box.appendChild(p);
     };
-    // Is he quiet when he should be awake? (his day runs 7 AM to midnight Pacific)
+    // Are they quiet when they should be awake? (7 AM to midnight Pacific; weekends: up till 2 AM Fri/Sat nights, wake 9 AM Sat/Sun)
     const pacificHour = Number(new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", hourCycle: "h23" }));
+    const pacificDay = new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles", weekday: "short" });
+    const weekendMorning = pacificDay === "Sat" || pacificDay === "Sun";
+    const wakeHour = weekendMorning ? 9 : 7, sleepHour = weekendMorning ? 2 : 0;
     const quietMinutes = (Date.now() - new Date(state.updated_at).getTime()) / 60000;
-    const shouldBeAwake = pacificHour >= 8 && pacificHour < 24;   // an hour's grace after waking
+    const shouldBeAwake = pacificHour >= wakeHour + 1 || pacificHour < sleepHour;   // an hour's grace after waking
     if ((shouldBeAwake && state.is_asleep) || (!state.is_asleep && quietMinutes > 30)) {
       const quiet = quietMinutes < 90 ? `${Math.round(quietMinutes)} minutes`
                   : quietMinutes < 2880 ? `${Math.round(quietMinutes / 60)} hours`
@@ -522,7 +525,7 @@
       box.appendChild(html("p", "thought", `Entehlis seems lost in thought… no word from him for ${quiet}.`));
     }
 
-    line("State", state.is_asleep ? "Asleep (he wakes at 7 AM Pacific)" : "Awake");
+    line("State", state.is_asleep ? `Asleep (they wake at ${pacificHour < wakeHour ? wakeHour : (["Fri", "Sat"].includes(pacificDay) ? 9 : 7)} AM Pacific)` : "Awake");
     line("Where", place ? place.name : state.location);
     line("Doing", state.activity);
     line("Mood", state.mood);
