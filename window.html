@@ -10,7 +10,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--night); color: #f4e9d2;
                font-family: Georgia, "Times New Roman", serif; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 2vh 2vw; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 14px; padding: 3vh 2vw; min-height: 100%; }
   .frame { position: relative; width: min(96vw, calc(86vh * 1.6)); aspect-ratio: 8 / 5; border-radius: 18px;
            padding: 10px; background: linear-gradient(145deg, #6b4a1f, #c58f3e 45%, #6b4a1f);
            box-shadow: 0 0 40px rgba(242, 184, 92, .45), 0 0 120px rgba(242, 184, 92, .18); }
@@ -27,6 +27,34 @@
   .caption { max-width: min(96vw, 1100px); text-align: center; font-style: italic; color: var(--gold);
              font-size: clamp(14px, 1.8vw, 20px); min-height: 1.4em; }
   .meta { font-size: 13px; color: #9d8f78; }
+  /* ---- your side of the Window: show them something ---- */
+  .toggle { background: none; border: 1px solid #7a5a2a; color: var(--gold); border-radius: 999px; padding: 7px 16px;
+            font: inherit; font-size: 14px; cursor: pointer; }
+  .toggle:hover { background: rgba(242, 184, 92, .12); }
+  .panel { display: none; width: min(96vw, 900px); background: #17121f; border: 1px solid #3d2f22; border-radius: 14px;
+           padding: 16px; margin-bottom: 30px; }
+  .panel.open { display: block; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tabs button, .tools button, .send { background: #2a2030; color: #f4e9d2; border: 1px solid #4a3a2a; border-radius: 8px;
+           padding: 6px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+  .tabs button.on { background: #6b4a1f; border-color: var(--amber); }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .swatch { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+  .swatch.on { border-color: #fff; }
+  #pad { width: 100%; aspect-ratio: 8 / 5; background: #fff; border-radius: 8px; touch-action: none; cursor: crosshair; display: block; }
+  .photo-area { display: none; }
+  .photo-mode .photo-area { display: block; }
+  .photo-mode .draw-tools { display: none; }
+  textarea { width: 100%; margin-top: 10px; background: #0f0c16; color: #f4e9d2; border: 1px solid #3d2f22;
+             border-radius: 8px; padding: 8px; font: inherit; font-size: 15px; resize: vertical; }
+  .send { margin-top: 10px; background: #8a5d22; border-color: var(--amber); font-size: 15px; padding: 8px 18px; }
+  .send:disabled { opacity: .5; cursor: default; }
+  .status { margin-left: 10px; font-size: 14px; color: #cfc6ee; }
+  .sent { display: grid; gap: 10px; margin-top: 16px; }
+  .sent-item { display: flex; gap: 12px; align-items: flex-start; border-top: 1px solid #2c2230; padding-top: 10px; }
+  .sent-item img { width: 120px; aspect-ratio: 8 / 5; object-fit: cover; border-radius: 6px; flex: none; }
+  .sent-item .small { font-size: 13px; color: #9d8f78; }
+  .sent-item .reply { color: var(--gold); font-style: italic; margin-top: 4px; }
   .message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
              text-align: center; padding: 20px; color: #cfc6ee; }
 </style>
@@ -38,10 +66,27 @@
   </div></div>
   <div class="caption" id="caption"></div>
   <div class="meta" id="meta"></div>
+  <button class="toggle" id="toggle" hidden>✎ Show them something</button>
+
+  <section class="panel" id="panel">
+    <div class="tabs">
+      <button id="tabDraw" class="on">Draw</button>
+      <button id="tabPhoto">Photo</button>
+    </div>
+    <div class="tools draw-tools" id="drawTools"></div>
+    <div class="tools photo-area">
+      <input type="file" id="photoInput" accept="image/*">
+      <span class="small" style="color:#9d8f78">Photos are shrunk and stripped of location data before sending.</span>
+    </div>
+    <canvas id="pad" width="800" height="500"></canvas>
+    <textarea id="note" rows="2" maxlength="500" placeholder="A note to go with it (optional)"></textarea>
+    <button class="send" id="send">Send through the Window</button><span class="status" id="sendStatus"></span>
+    <div class="sent" id="sent"></div>
+  </section>
 
 <script>
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";   // the same publishable key as index.html
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";   // the same publishable key as index.html
   const token = new URLSearchParams(location.hash.slice(1)).get("preview");
   const $ = (id) => document.getElementById(id);
   let shownAt = null, placeNames = {};
@@ -102,6 +147,137 @@
     try { await rpc("window_ping", { preview_token: token }); } catch (error) { console.error(error); }
   }
 
+  // ---------- your side: drawing pad, photos, sending ----------
+  const pad = $("pad"), ctx = pad.getContext("2d");
+  const COLORS = ["#1b1b1b", "#ffffff", "#d64545", "#f2a23a", "#f2d24a", "#4caf6a", "#3f7fd6", "#8b5cd6", "#8a5a2b"];
+  let color = COLORS[0], size = 6, drawing = false, mode = "drawing", history = [];
+
+  function blank() { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, pad.width, pad.height); }
+  function snapshot() { history.push(ctx.getImageData(0, 0, pad.width, pad.height)); if (history.length > 30) history.shift(); }
+  blank();
+
+  (function buildTools() {
+    const tools = $("drawTools");
+    COLORS.forEach((c, i) => {
+      const b = document.createElement("button");
+      b.className = "swatch" + (i === 0 ? " on" : "");
+      b.style.background = c;
+      b.title = c;
+      b.onclick = () => { color = c; tools.querySelectorAll(".swatch").forEach((x) => x.classList.remove("on")); b.classList.add("on"); };
+      tools.appendChild(b);
+    });
+    [["Thin", 3], ["Medium", 6], ["Thick", 16]].forEach(([label, s]) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.onclick = () => { size = s; };
+      tools.appendChild(b);
+    });
+    const undo = document.createElement("button");
+    undo.textContent = "Undo";
+    undo.onclick = () => { if (history.length) ctx.putImageData(history.pop(), 0, 0); };
+    const clear = document.createElement("button");
+    clear.textContent = "Clear";
+    clear.onclick = () => { snapshot(); blank(); };
+    tools.append(undo, clear);
+  })();
+
+  function point(event) {
+    const r = pad.getBoundingClientRect();
+    return [(event.clientX - r.left) * pad.width / r.width, (event.clientY - r.top) * pad.height / r.height];
+  }
+  pad.addEventListener("pointerdown", (event) => {
+    if (mode !== "drawing") return;
+    drawing = true; snapshot(); pad.setPointerCapture(event.pointerId);
+    const [x, y] = point(event);
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + .01, y);
+    ctx.strokeStyle = color; ctx.lineWidth = size; ctx.lineCap = ctx.lineJoin = "round"; ctx.stroke();
+  });
+  pad.addEventListener("pointermove", (event) => {
+    if (!drawing) return;
+    const [x, y] = point(event);
+    ctx.lineTo(x, y); ctx.stroke();
+  });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((name) => pad.addEventListener(name, () => { drawing = false; }));
+
+  function setMode(next) {
+    mode = next;
+    $("panel").classList.toggle("photo-mode", next === "photo");
+    $("tabDraw").classList.toggle("on", next === "drawing");
+    $("tabPhoto").classList.toggle("on", next === "photo");
+    pad.width = 800; pad.height = 500; history = []; blank();
+    if (next === "photo") { ctx.fillStyle = "#888"; ctx.font = "22px Georgia"; ctx.textAlign = "center";
+                            ctx.fillText("Choose a photo above", 400, 255); }
+  }
+  $("tabDraw").onclick = () => setMode("drawing");
+  $("tabPhoto").onclick = () => setMode("photo");
+
+  $("photoInput").addEventListener("change", () => {     // shrink to 1024 px; re-drawing drops EXIF/GPS data
+    const file = $("photoInput").files[0];
+    if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 1024 / Math.max(img.width, img.height));
+      pad.width = Math.round(img.width * scale); pad.height = Math.round(img.height * scale);
+      ctx.drawImage(img, 0, 0, pad.width, pad.height);
+      URL.revokeObjectURL(img.src);
+      pad.dataset.loaded = "1";
+    };
+    img.onerror = () => { $("sendStatus").textContent = "That file couldn't be opened as an image."; };
+    pad.dataset.loaded = "";
+    img.src = URL.createObjectURL(file);
+  });
+
+  $("send").onclick = async () => {
+    if (mode === "photo" && !pad.dataset.loaded) { $("sendStatus").textContent = "Choose a photo first."; return; }
+    $("send").disabled = true;
+    $("sendStatus").textContent = "Sending…";
+    try {
+      await rpc("window_send", { preview_token: token, gift_kind: mode, gift_note: $("note").value.trim(),
+                                 gift_image: pad.toDataURL("image/jpeg", 0.85) });
+      $("sendStatus").textContent = "Sent. They'll see it on their next thought (within about 10 minutes, or in the morning if they're asleep).";
+      $("note").value = "";
+      setMode(mode);
+      $("photoInput").value = "";
+      loadSent();
+    } catch (error) {
+      console.error(error);
+      const text = String(error);
+      $("sendStatus").textContent = text.includes("plenty") ? "That's 20 for today. Send more tomorrow."
+        : text.includes("too large") ? "That image is too large. Try a smaller one." : "It didn't go through. Try again in a moment.";
+    }
+    $("send").disabled = false;
+  };
+
+  async function loadSent() {
+    try {
+      const rows = await rpc("window_gifts_recent", { preview_token: token });
+      const box = $("sent");
+      box.innerHTML = "";
+      (rows || []).forEach((g) => {
+        const item = document.createElement("div");
+        item.className = "sent-item";
+        const img = document.createElement("img");
+        img.src = g.image; img.alt = g.kind;
+        const text = document.createElement("div");
+        const meta = document.createElement("div");
+        meta.className = "small";
+        meta.textContent = `You sent a ${g.kind} · ${ago(g.created_at)}` + (g.note ? ` · “${g.note}”` : "");
+        const reply = document.createElement("div");
+        reply.className = "reply";
+        reply.textContent = g.reply ? `Entehlis: ${g.reply}` : (g.seen_at ? "They saw it." : "Waiting for them to look…");
+        text.append(meta, reply);
+        item.append(img, text);
+        box.appendChild(item);
+      });
+    } catch (error) { console.error(error); }
+  }
+
+  $("toggle").onclick = () => {
+    const open = $("panel").classList.toggle("open");
+    $("toggle").textContent = open ? "✕ Close" : "✎ Show them something";
+    if (open) { loadSent(); $("panel").scrollIntoView({ behavior: "smooth" }); }
+  };
+
   (async () => {
     if (!token) {
       $("message").textContent = "This Window only opens with your private link (…/window.html#preview=YOURTOKEN).";
@@ -112,8 +288,10 @@
                                    { headers: { apikey: SUPABASE_PUBLISHABLE_KEY } });
       (await response.json()).forEach((p) => { placeNames[p.id] = p.name; });
     } catch (error) { console.error(error); }
+    $("toggle").hidden = false;
     look(); ping();
     setInterval(look, 60000);
+    setInterval(() => { if ($("panel").classList.contains("open")) loadSent(); }, 60000);
     setInterval(ping, 60000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { look(); ping(); } });
   })();
