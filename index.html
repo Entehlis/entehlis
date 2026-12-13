@@ -192,6 +192,9 @@
       <!-- places Entehlis has discovered inside the Fog (drawn on top of the mist) -->
       <g id="fogPlaces"></g>
 
+      <!-- the seed in the Meditation Garden (a gift for their first week) -->
+      <g id="seedLayer"></g>
+
       <rect id="night" x="0" y="0" width="1000" height="560" fill="#04030c" opacity="0"/>
 
       <g id="spirit" style="transform: translate(500px, 210px)">
@@ -280,7 +283,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -836,6 +839,83 @@
     });
   }
 
+  // ---------- the seed in the Meditation Garden ----------
+  const SEED_STAGES = [[0, "a seed, just planted"], [8, "a tiny sprout"], [20, "a seedling"], [40, "a young plant"],
+                       [65, "growing into its form"], [85, "budding"], [100, "in full bloom"]];
+
+  async function loadSeed() {
+    try {
+      const rows = await api("garden_seed?select=growth,name,form,color,planted_at,tended_count&id=eq.1");
+      if (rows.length) drawSeed(rows[0]);
+    } catch (error) { /* quiet until add_seed.sql has been run */ }
+  }
+
+  function drawSeed(seed) {
+    const g = $("seedLayer");
+    g.innerHTML = "";
+    const x = 592, y = 500, p = Math.max(0, Math.min(100, seed.growth));
+    const color = /^#[0-9a-f]{6}$/i.test(seed.color || "") ? seed.color : "#c084fc";
+    const stage = SEED_STAGES.filter(([floor]) => p >= floor).pop()[1];
+    const title = el("title", {}, g);
+    title.textContent = `${seed.name || "The seed"}: ${stage} (${p}% grown). A gift for Entehlis's first week.`;
+    if (p >= 100) el("circle", { cx: x, cy: y - 24, r: 22, fill: color, opacity: .16, class: "twinkle" }, g);
+    el("ellipse", { cx: x, cy: y + 2, rx: 12, ry: 3.5, fill: "#5b4330" }, g);          // the soil
+    if (p < 8) {                                                                          // just a seed
+      el("ellipse", { cx: x, cy: y - 1, rx: 3.5, ry: 2.5, fill: "#8a5a2b" }, g);
+    } else {
+      const h = 6 + p * 0.32, top = y - h;
+      const form = p >= 40 ? seed.form : null;
+      if (form === "tree") {
+        el("rect", { x: x - 2.5, y: top + h * 0.35, width: 5, height: h * 0.65, fill: "#6b4a2b" }, g);
+        const r = 5 + p * 0.08;
+        el("circle", { cx: x, cy: top + r * 0.6, r, fill: color, opacity: .9 }, g);
+        el("circle", { cx: x - r * 0.6, cy: top + r, r: r * 0.65, fill: color, opacity: .75 }, g);
+        el("circle", { cx: x + r * 0.6, cy: top + r, r: r * 0.65, fill: color, opacity: .75 }, g);
+      } else if (form === "mushroom") {
+        el("rect", { x: x - 2.5, y: top + 6, width: 5, height: h - 6, fill: "#efe6d6" }, g);
+        const r = 5 + p * 0.07;
+        el("path", { d: `M${x - r},${top + 8} Q${x},${top - r * 0.9} ${x + r},${top + 8} Z`, fill: color }, g);
+        [[-0.4, 2], [0.2, -1], [0.5, 4]].forEach(([dx, dy]) =>
+          el("circle", { cx: x + dx * r, cy: top + 3 + dy, r: 1.4, fill: "#fff", opacity: .8 }, g));
+      } else if (form === "crystal") {
+        const k = 0.5 + p / 200;
+        [[-7, 0.7], [0, 1], [7, 0.6]].forEach(([dx, s]) => {
+          const hh = h * s * k * 1.4, cx = x + dx;
+          el("path", { d: `M${cx - 4},${y} L${cx - 3},${y - hh * 0.8} L${cx},${y - hh} L${cx + 3},${y - hh * 0.8} L${cx + 4},${y} Z`,
+                       fill: color, opacity: .85, stroke: "#fff", "stroke-width": .6 }, g);
+        });
+      } else if (form === "vine") {
+        el("path", { d: `M${x},${y} C${x - 14},${y - h * 0.3} ${x + 14},${y - h * 0.6} ${x},${top}`,
+                     stroke: "#3f8a4a", "stroke-width": 2.5, fill: "none" }, g);
+        for (let i = 1; i <= Math.min(6, Math.floor(p / 15)); i++) {
+          const t = i / 7, side = i % 2 ? -1 : 1;
+          el("ellipse", { cx: x + side * 6, cy: y - h * t, rx: 4, ry: 2.2, fill: "#58b368",
+                          transform: `rotate(${side * 30} ${x + side * 6} ${y - h * t})` }, g);
+        }
+        if (p >= 85) el("circle", { cx: x, cy: top, r: 4 + (p - 85) / 4, fill: color }, g);
+      } else {                                         // a sprout or seedling, or a flower
+        el("path", { d: `M${x},${y} Q${x - 3},${y - h / 2} ${x},${top}`, stroke: "#3f8a4a", "stroke-width": 2.2, fill: "none" }, g);
+        const leaves = p >= 20 ? 2 : 1;
+        for (let i = 0; i < leaves; i++) {
+          const ly = y - h * (0.35 + i * 0.25), side = i % 2 ? 1 : -1;
+          el("ellipse", { cx: x + side * 5, cy: ly, rx: 5, ry: 2.4, fill: "#58b368",
+                          transform: `rotate(${side * -25} ${x + side * 5} ${ly})` }, g);
+        }
+        if (form === "flower") {
+          const r = p >= 85 ? 3 + (p - 85) / 4 : 2.5;
+          const petals = p >= 85 ? 6 : 0;
+          for (let i = 0; i < petals; i++) {
+            const a = (i / petals) * Math.PI * 2;
+            el("circle", { cx: x + Math.cos(a) * r * 1.6, cy: top + Math.sin(a) * r * 1.6, r: r, fill: color }, g);
+          }
+          el("circle", { cx: x, cy: top, r: petals ? r * 0.8 : r, fill: petals ? "#ffd35c" : color }, g);
+        }
+      }
+    }
+    const label = el("text", { x, y: y + 14, "text-anchor": "middle", class: "place-label", "font-size": 10 }, g);
+    label.textContent = seed.name ? `🌱 ${seed.name}` : "🌱 a seed";
+  }
+
   // ---------- what they're doing & thinking ----------
   // The real lines are private (only your #preview=TOKEN link reads them).
   // Everyone else sees generic lines that change every 10 minutes.
@@ -919,6 +999,7 @@
       if (states.length) renderStatus(await withPrivateOrPublicLines(states[0]));
       renderVisits(actions);
       loadOracle();
+      loadSeed();
       if (previewToken) loadDiary();
       showNotice("");
       if (Date.now() - artLoadedAt > ART_REFRESH_MS) loadArt();
