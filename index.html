@@ -283,7 +283,7 @@
   // Never put the secret key here.
   // ---------------------------------------------------------------
   const SUPABASE_URL = "https://udgdornyfzctkdqxszao.supabase.co";
-  const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_vnIaCaGJFV34GORA6MrU0w_b1n-fxiI";
+  const SUPABASE_PUBLISHABLE_KEY = "PASTE_YOUR_sb_publishable_KEY_HERE";
   const REFRESH_SECONDS = 30;
 
   // Where each place sits on the map (x, y). New places he discovers
@@ -292,7 +292,8 @@
     spire:    [500, 300], square:  [500, 405], atelier: [395, 372],
     library:  [605, 372], gallery: [420, 448], workshop: [582, 448],
     garden:   [500, 495], woods:   [215, 420], lake:     [770, 470],
-    edge:     [880, 362], fog:     [95, 330]
+    edge:     [880, 362], fog:     [95, 330],
+    vault:    [680, 312]                                // the Scholar's Vault (private link only)
   };
 
   const $ = (id) => document.getElementById(id);
@@ -449,6 +450,21 @@
         break;
       case "fog":
         break;
+      case "vault": {                                       // a soaring hall of starlight, glass bridge to the Spire
+        el("path", { d: `M${512},${y - 30} Q${(512 + x) / 2},${y - 46} ${x - 24},${y - 28}`, stroke: "#bfe3ff",
+                     "stroke-width": 3, fill: "none", opacity: .75 }, g);
+        el("path", { d: `M${512},${y - 26} Q${(512 + x) / 2},${y - 42} ${x - 24},${y - 24}`, stroke: "#7fb3ff",
+                     "stroke-width": 1, fill: "none", opacity: .6 }, g);
+        el("circle", { cx: x, cy: y - 18, r: 34, fill: "#9fc9ff", opacity: .12, class: "twinkle" }, g);
+        el("path", { d: `M${x - 24},${y + 22} L${x - 24},${y - 18} L${x},${y - 52} L${x + 24},${y - 18} L${x + 24},${y + 22} Z`,
+                     fill: "#2d2a5c", stroke: "#bfe3ff", "stroke-width": 1.2 }, g);
+        [-14, 0, 14].forEach((dx) => {
+          el("path", { d: `M${x + dx - 4},${y + 14} L${x + dx - 4},${y - 6} Q${x + dx},${y - 14} ${x + dx + 4},${y - 6} L${x + dx + 4},${y + 14} Z`,
+                       fill: "#f2e3a6", opacity: .85 }, g);
+        });
+        el("circle", { cx: x, cy: y - 28, r: 5, fill: "#fff6d5", opacity: .9 }, g);
+        break;
+      }
       case (id.startsWith("fog_") ? id : null): {   // a place found in the Fog: a strange, glowing shard
         el("circle", { cx: x, cy: y - 8, r: 15, fill: "#b79cff", opacity: .18, class: "twinkle" }, g);
         el("path", { d: `M${x},${y - 24} L${x + 8},${y - 8} L${x},${y + 4} L${x - 8},${y - 8} Z`, fill: "#6b55c9",
@@ -470,13 +486,14 @@
     g.innerHTML = "";
     $("fogPlaces").innerHTML = "";
     places.forEach((p, i) => {
+      if (p.id === "vault" && !previewToken) return;        // the Vault is private
       const [x, y] = positionFor(p.id, i);
       const group = el("g", {}, p.area === "fog" ? $("fogPlaces") : g);
       const title = el("title", {}, group);
       title.textContent = `${p.name}: ${p.description}`;
       drawPlace(group, p.id, x, y);
       group.addEventListener("click", () => showArtIn(p.id));
-      const labelY = p.id === "spire" ? y + 56 : p.id === "fog" ? y + 10 : p.id === "lake" ? y + 34 : y + 22;
+      const labelY = p.id === "spire" ? y + 56 : p.id === "vault" ? y + 38 : p.id === "fog" ? y + 10 : p.id === "lake" ? y + 34 : y + 22;
       const label = el("text", { x, y: labelY, class: "place-label", "data-id": p.id }, group);
       label.textContent = p.name.replace(/^The /, "");
     });
@@ -975,6 +992,7 @@
         console.error(error);              // fall back to the public lines
       }
     }
+    if (state.location === "vault") state.location = "spire";   // the Vault is private: publicly, they're home
     const area = /^fog_/.test(state.location) ? "fog" : state.location;
     state.activity = slotPick(PUBLIC_DOING[area] || ["Exploring Aetheris."], 7);
     state.thought = slotPick(PUBLIC_THOUGHTS, 3);
